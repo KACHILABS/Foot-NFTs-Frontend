@@ -4,7 +4,7 @@ import { CLUBS } from '../constants';
 import { api } from '../src/services/api';
 
 interface SplashScreenProps {
-  onComplete: (name: string, clubId: string, customClub?: string) => void;
+  onComplete: (name: string, clubId: string, customClub?: string) => void | Promise<void>;
   onClaimBonus?: (amount: number) => void;
 }
 
@@ -70,10 +70,11 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete, onClaimBonus })
     try {
       // Proceed to onComplete — App.tsx handles login and welcome bonus claim
       // Pass the referral code via onComplete so App.tsx can send it with the login request
-      setTimeout(() => {
-        setClaiming(false);
-        onComplete(name, selectedClub === 'other' ? 'other' : selectedClub, selectedClub === 'other' ? customClub : undefined);
-      }, 300);
+      await onComplete(
+        name,
+        selectedClub === 'other' ? 'other' : selectedClub,
+        selectedClub === 'other' ? customClub : undefined
+      );
     } catch (err: any) {
       console.error('❌ [SIGNUP] Error:', err);
       setError(err.message || 'Something went wrong. Please try again.');

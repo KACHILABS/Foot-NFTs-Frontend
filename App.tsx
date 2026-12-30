@@ -144,6 +144,9 @@ const AppContent: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   const markProfileCompleted = async (userId: string) => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+
     try {
       const response = await fetch(`https://footnfts.up.railway.app/api/user/complete-profile`, {
         method: 'POST',
@@ -151,12 +154,15 @@ const AppContent: React.FC = () => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${getAuthToken()}`
         },
-        body: JSON.stringify({ userId })
+        body: JSON.stringify({ userId }),
+        signal: controller.signal
       });
       const data = await response.json();
       console.log('Profile completion saved:', data);
     } catch (error) {
       console.error('Failed to save profile completion:', error);
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   };
 
@@ -255,12 +261,13 @@ const AppContent: React.FC = () => {
 
   const handleTriviaComplete = () => {};
 
-  const withHaptic = (fn: () => void | Promise<void>) => {
+  const withHaptic = <T,>(fn: () => T | Promise<T>): T | Promise<T> => {
     tg?.HapticFeedback.impactOccurred('medium');
     const result = fn();
     if (result instanceof Promise) {
       result.catch((err) => console.error('withHaptic async error:', err));
     }
+    return result;
   };
 
   const getClubNameById = (clubId: string): string => {
@@ -299,13 +306,17 @@ const AppContent: React.FC = () => {
     return (
       <SplashScreen 
         onComplete={async (name, clubId, customClub) => {
-          withHaptic(async () => {
+          await withHaptic(async () => {
             const finalClubId = clubId === 'other' ? customClub || 'Other' : clubId;
             const finalClubName = clubId === 'other' ? customClub || 'Other' : getClubNameById(clubId);
             
             const telegramUser = tg?.initDataUnsafe?.user;
-            const telegramId = telegramUser?.id || 123456789;
-            const telegramUsername = telegramUser?.username || 'User';
+            const telegramId = telegramUser?.id;
+            const telegramUsername = telegramUser?.username || name;
+
+            if (!telegramId) {
+              throw new Error('Unable to verify your Telegram account. Open Foot-Collect from Telegram and try again.');
+            }
             
             const referralCode = getReferralCodeFromUrl();
             
@@ -314,7 +325,7 @@ const AppContent: React.FC = () => {
             localStorage.setItem('user_display_name', name);
             
             const result = await api.auth.login(telegramId, telegramUsername, referralCode || undefined);
-            if (result.success) {
+            if (result?.success) {
               setBackendUserId(result.user.id);
 
               if (result.token) {
@@ -379,6 +390,8 @@ const AppContent: React.FC = () => {
               }
               
               await markProfileCompleted(result.user.id);
+            } else {
+              throw new Error(result?.error || 'Unable to sign in. Please try again.');
             }
           });
         }}

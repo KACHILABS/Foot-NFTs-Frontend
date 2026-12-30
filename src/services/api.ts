@@ -1,13 +1,59 @@
 // src/services/api.ts
 
 const API_BASE = 'https://footnfts.up.railway.app/api';
+const REQUEST_TIMEOUT_MS = 15_000;
+
+async function requestJson(url: string, init: RequestInit): Promise<any> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    let data: any;
+
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok && data && typeof data === 'object') {
+      return {
+        ...data,
+        success: false,
+        status: res.status,
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        success: false,
+        error: `Request failed with status ${res.status}`,
+        status: res.status,
+      };
+    }
+
+    return data;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('The request timed out. Please check your connection and try again.');
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
 
 export const api = {
   // Auth
   auth: {
     login: async (telegramId: number | string, username: string, referralCode?: string) => {
       const initData = (window as any).Telegram?.WebApp?.initData;
-      const res = await fetch(`${API_BASE}/auth/telegram`, {
+      if (!initData) {
+        throw new Error('Telegram authorization is unavailable. Open Foot-Collect from Telegram and try again.');
+      }
+
+      return requestJson(`${API_BASE}/auth/telegram`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -17,15 +63,13 @@ export const api = {
           ...(referralCode ? { referralCode } : {}),
         }),
       });
-      return res.json();
     },
     refreshTelegramSession: async (initData: string) => {
-      const res = await fetch(`${API_BASE}/auth/telegram/session`, {
+      return requestJson(`${API_BASE}/auth/telegram/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ initData }),
       });
-      return res.json();
     }
   },
   
@@ -52,12 +96,11 @@ export const api = {
       return res.json();
     },
     claimWelcomeBonus: async (userId: string) => {
-      const res = await fetch(`${API_BASE}/user/claim-welcome-bonus`, {
+      return requestJson(`${API_BASE}/user/claim-welcome-bonus`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId })
       });
-      return res.json();
     }
   },
   
